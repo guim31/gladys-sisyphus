@@ -62,6 +62,10 @@ See [`CLAUDE.md`](CLAUDE.md) for the architecture and the protocol notes.
   (Apache 2.0): its transport (form-encoded POSTs, Socket.IO `set` events) and its model merge
   shaped this integration.
 
+- Cover: the official Sisyphus logo, as published in the
+  [Home Assistant brands](https://github.com/home-assistant/brands/tree/master/core_integrations/sisyphus)
+  repository.
+
 This project is not affiliated with, endorsed by or sponsored by Sisyphus Industries. Sisyphus and
 the Sisyphus logo are trademarks of their owner.
 
