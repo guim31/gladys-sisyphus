@@ -57,7 +57,7 @@ test('play_playlist: unknown name, missing name, wrong device', async () => {
   }
 });
 
-test('play_track: a track of the library, alone; a paused table resumes', async () => {
+test('play_track: a track of the library, alone; a paused table starts it by itself', async () => {
   const world = await createWorld();
   try {
     await world.gladys.fake.setValue(world.device(), world.feature('play'), 0);
@@ -67,9 +67,14 @@ test('play_track: a track of the library, alone; a paused table resumes', async 
     assert.equal(ack.success, true);
     assert.deepEqual(ack.data.outputs, { track: 'Sine' });
     const endpoints = world.fake.calls.map((c) => c.endpoint);
-    assert.deepEqual(endpoints.slice(-2), ['set_track', 'play']);
+    // The server starts the new selection: no needless `play`.
+    assert.equal(endpoints.at(-1), 'set_track');
     await until(() => world.state('track') === 'Sine', 'the track state');
     await until(() => world.state('playlist') === 'none', 'no playlist');
+    world.fake.sisbot.state = 'playing';
+    // The server refuses the single track it is drawing: still a success.
+    const again = await world.gladys.fake.sceneAction('play_track', { device, track: 'Sine' });
+    assert.equal(again.success, true);
 
     const unknown = await world.gladys.fake.sceneAction('play_track', { device, track: 'Nope' });
     assert.equal(unknown.success, false);

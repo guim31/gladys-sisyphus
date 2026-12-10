@@ -16,7 +16,13 @@ export const FAST = Object.freeze({
     widgetDebounceMs: 10,
     widgetMinIntervalMs: 50,
   },
-  table: { requestMs: 1_000, socketRetryMs: 50, socketRetryMaxMs: 200, socketOpenMs: 1_000 },
+  table: {
+    settleMs: 150,
+    requestMs: 1_000,
+    socketRetryMs: 50,
+    socketRetryMaxMs: 200,
+    socketOpenMs: 1_000,
+  },
 });
 
 /** Waits until `check()` is truthy (polling), or fails with `what`. */

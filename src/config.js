@@ -26,8 +26,14 @@ export function parseHost(value) {
   let host = String(value ?? '').trim();
   host = host.replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
   let port;
+  // `[IPv6]` or `[IPv6]:port`.
+  const bracketed = host.match(/^\[([0-9A-Fa-f:.]+)\](?::(\d+))?$/);
+  if (bracketed) {
+    host = bracketed[1];
+    port = bracketed[2] === undefined ? undefined : Number(bracketed[2]);
+  }
   // `host:port` (one colon only: an IPv6 address has several).
-  if ((host.match(/:/g) ?? []).length === 1) {
+  else if ((host.match(/:/g) ?? []).length === 1) {
     port = Number(host.slice(host.indexOf(':') + 1));
     host = host.slice(0, host.indexOf(':'));
   }

@@ -36,6 +36,15 @@ export const TABLE_TIMINGS = Object.freeze({
   libraryMs: 30 * 60_000,
   /** Socket handshake timeout. */
   socketOpenMs: 10_000,
+  /**
+   * How long a stop after a moving state must last to count as one. Between
+   * two tracks the server pushes `waiting` while the next track is already
+   * starting, then `playing` (and `waiting` lasts about 1 s before `homing`
+   * when the ball goes back to the center).
+   */
+  settleMs: 4_000,
+  /** `sleep_sisbot` during a homing: the server waits for the ball. */
+  sleepRequestMs: 30_000,
 });
 
 /** States in which the ball is moving (or about to). */
@@ -73,6 +82,10 @@ export class Table extends EventEmitter {
     this.libraryTimer = undefined;
     this.polling = false;
     this.stopped = true;
+    /** A stop after a moving state, not settled yet: still shown as moving. */
+    this.settling = false;
+    this.wasMoving = false;
+    this.settleTimer = undefined;
   }
 
   // --- Lifecycle -------------------------------------------------------------
@@ -93,6 +106,9 @@ export class Table extends EventEmitter {
     this.timers.clearInterval(this.pollTimer);
     this.timers.clearInterval(this.libraryTimer);
     this.timers.clearTimeout(this.socketTimer);
+    this.timers.clearTimeout(this.settleTimer);
+    this.settleTimer = undefined;
+    this.settling = false;
     this.pollTimer = undefined;
     this.libraryTimer = undefined;
     this.socketTimer = undefined;
@@ -181,13 +197,13 @@ export class Table extends EventEmitter {
 
   // --- Models ----------------------------------------------------------------
 
-  async request(endpoint, data) {
+  async request(endpoint, data, timeoutMs) {
     return post({
       host: this.host,
       port: this.port,
       endpoint,
       data,
-      timeoutMs: this.timings.requestMs,
+      timeoutMs: timeoutMs ?? this.timings.requestMs,
       fetch: this.fetch,
     });
   }
@@ -220,7 +236,48 @@ export class Table extends EventEmitter {
     }
     if (changed) {
       this.checkLibrary();
+      this.trackMotion();
       this.emit('update');
+    }
+  }
+
+  /** A stop the table reached by itself: the end of a playlist or a single track. */
+  endLike() {
+    const state = this.state;
+    if (state?.state === 'waiting') {
+      return true;
+    }
+    // A single track that ended: the server pauses, waiting between tracks.
+    return (
+      state?.state === 'paused' &&
+      isTrue(state.is_waiting_between_tracks) &&
+      noTrack(state.active_playlist_id)
+    );
+  }
+
+  /** Debounces the stops that follow a moving state (see `settleMs`). */
+  trackMotion() {
+    const status = this.state?.state;
+    if (MOVING_STATES.includes(status)) {
+      this.wasMoving = true;
+      this.settling = false;
+      this.timers.clearTimeout(this.settleTimer);
+      this.settleTimer = undefined;
+    } else if (this.wasMoving && this.endLike()) {
+      if (!this.settling) {
+        this.settling = true;
+        this.settleTimer = this.timers.setTimeout(() => {
+          this.settleTimer = undefined;
+          this.settling = false;
+          this.wasMoving = false;
+          this.emit('update');
+        }, this.timings.settleMs);
+      }
+    } else if (status !== undefined) {
+      this.wasMoving = false;
+      this.settling = false;
+      this.timers.clearTimeout(this.settleTimer);
+      this.settleTimer = undefined;
     }
   }
 
@@ -294,7 +351,12 @@ export class Table extends EventEmitter {
     };
     return {
       status: typeof state.state === 'string' ? state.state : undefined,
-      moving: typeof state.state === 'string' ? MOVING_STATES.includes(state.state) : undefined,
+      moving:
+        typeof state.state === 'string'
+          ? MOVING_STATES.includes(state.state) || this.settling
+          : undefined,
+      /** Stopped by itself (end of a playlist or of a single track), settled. */
+      ended: !this.settling && this.endLike(),
       sleeping: state.is_sleeping === undefined ? undefined : isTrue(state.is_sleeping),
       brightness: number(state.brightness),
       speed: number(state.speed),
@@ -309,14 +371,30 @@ export class Table extends EventEmitter {
   // --- Commands ----------------------------------------------------------------
 
   /** Sends a command and merges the answer (the socket repeats it). */
-  async command(endpoint, data) {
-    const resp = await this.request(endpoint, data);
+  async command(endpoint, data, timeoutMs) {
+    const resp = await this.request(endpoint, data, timeoutMs);
     this.setOnline(true);
     this.merge(resp);
     return resp;
   }
 
-  play() {
+  /**
+   * `play` only resumes the plotter: on a table that finished its playlist
+   * (`waiting`) nothing would move, so the playlist (or the single track) is
+   * started again.
+   */
+  async play() {
+    const state = this.state;
+    if (state?.state === 'waiting') {
+      const playlist = this.models.get(String(state.active_playlist_id));
+      if (!noTrack(state.active_playlist_id) && playlist?.type === 'playlist') {
+        return this.playPlaylist(playlist.id);
+      }
+      const trackId = state.active_track?.id;
+      if (!noTrack(trackId) && this.models.get(String(trackId))?.type === 'track') {
+        return this.playTrack(trackId);
+      }
+    }
     return this.command('play');
   }
 
@@ -335,7 +413,7 @@ export class Table extends EventEmitter {
   }
 
   sleep() {
-    return this.command('sleep_sisbot');
+    return this.command('sleep_sisbot', undefined, this.timings.sleepRequestMs);
   }
 
   wake() {
@@ -352,31 +430,41 @@ export class Table extends EventEmitter {
   async playPlaylist(id, { shuffle } = {}) {
     const model = this.models.get(String(id));
     if (!model || model.type !== 'playlist') {
-      throw new SisbotError('unknown_playlist');
+      throw new SisbotError('library_changed');
     }
     const data = { ...model };
     if (shuffle !== undefined) {
       data.is_shuffle = shuffle ? 'true' : 'false';
     }
-    const paused = this.state?.state === 'paused';
     await this.command('set_playlist', data);
-    await this.resume(paused);
+    await this.resume();
   }
 
   /** Plays one track of the library on its own. */
   async playTrack(id) {
     const model = this.models.get(String(id));
     if (!model || model.type !== 'track') {
-      throw new SisbotError('unknown_track');
+      throw new SisbotError('library_changed');
     }
-    const paused = this.state?.state === 'paused';
-    await this.command('set_track', { ...model });
-    await this.resume(paused);
+    try {
+      await this.command('set_track', { ...model });
+    } catch (err) {
+      // The server refuses the single track it is already drawing.
+      if (!(err instanceof SisbotError && /already playing/i.test(err.message))) {
+        throw err;
+      }
+      return;
+    }
+    await this.resume();
   }
 
-  /** A paused table loads the new selection but may stay paused: `play`. */
-  async resume(wasPaused) {
-    if (wasPaused || this.state?.state === 'paused') {
+  /**
+   * The server starts the new selection by itself; a table still paused
+   * after its answer gets a `play` (a needless one could turn a homing into
+   * playing, or hit the 3 s lock after a pause).
+   */
+  async resume() {
+    if (this.state?.state === 'paused') {
       try {
         await this.command('play');
       } catch {

@@ -148,6 +148,12 @@ export const ERRORS = Object.freeze({
     de: 'Wähle eine Playlist.',
     es: 'Elija una lista.',
   },
+  library_changed: {
+    en: 'The library of the table just changed: try again.',
+    fr: 'La bibliothèque de la table vient de changer : réessayez.',
+    de: 'Die Bibliothek des Tischs hat sich gerade geändert: versuch es noch einmal.',
+    es: 'La biblioteca de la mesa acaba de cambiar: inténtelo de nuevo.',
+  },
   invalid: {
     en: 'Invalid value.',
     fr: 'Valeur invalide.',

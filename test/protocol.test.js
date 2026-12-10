@@ -90,7 +90,14 @@ test('HTTP errors: refused, not JSON, unreachable', async () => {
 });
 
 test('the models merge key by key, and the derived state follows', () => {
-  const table = new Table({ host: '192.0.2.40', port: 3002, fallbackMs: 60_000 });
+  // Manual timers: the settling of a stop runs when the test says so.
+  const due = [];
+  const timers = {
+    setTimeout: (fn) => due.push(fn),
+    clearTimeout: () => {},
+    now: () => 0,
+  };
+  const table = new Table({ host: '192.0.2.40', port: 3002, fallbackMs: 60_000, timers });
   const events = [];
   table.on('identity', (id) => events.push(`identity ${id}`));
   table.on('library', () => events.push('library'));
@@ -104,6 +111,7 @@ test('the models merge key by key, and the derived state follows', () => {
   assert.deepEqual(table.snapshot(), {
     status: 'playing',
     moving: true,
+    ended: false,
     sleeping: false,
     brightness: 0.8,
     speed: 0.35,
@@ -122,8 +130,13 @@ test('the models merge key by key, and the derived state follows', () => {
     active_playlist_id: 'false',
     active_track: { id: 'false' },
   });
+  // A stop after a moving state settles first (it may be a track change).
+  assert.equal(table.snapshot().moving, true);
+  assert.equal(table.snapshot().ended, false);
+  due.splice(0).forEach((fn) => fn());
   const snap = table.snapshot();
   assert.equal(snap.moving, false);
+  assert.equal(snap.ended, true);
   assert.equal(snap.playlistId, null);
   assert.equal(snap.trackId, null);
   assert.equal(table.playlists().length, 2, 'the library survives partial pushes');
@@ -151,6 +164,8 @@ test('the configuration: address pasted from a browser, bounds, defaults', () =>
   assert.deepEqual(parseHost('http://192.0.2.40:3002/'), { host: '192.0.2.40', port: 3002 });
   assert.deepEqual(parseHost(' sisyphus.local '), { host: 'sisyphus.local', port: undefined });
   assert.deepEqual(parseHost('a b'), { host: '', port: undefined });
+  assert.deepEqual(parseHost('[2001:db8::10]:3002'), { host: '2001:db8::10', port: 3002 });
+  assert.deepEqual(parseHost('http://[2001:db8::10]/'), { host: '2001:db8::10', port: undefined });
   assert.deepEqual(normalizeConfig({ host: '192.0.2.40:80', port: 3002 }).port, 80);
   assert.deepEqual(normalizeConfig({}), {
     host: '',

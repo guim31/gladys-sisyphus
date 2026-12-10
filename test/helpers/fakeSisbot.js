@@ -58,7 +58,12 @@ export async function startFakeSisbot({ port = 0, host = '127.0.0.1', socket = t
         // The real server refuses a play within 3 s of a pause.
         return { err: 'Still waiting for Pause to complete', resp: pick(sisbot, ['id', 'state']) };
       }
-      sisbot.state = 'playing';
+      // Like the server: `play` resumes the plotter, which does nothing on
+      // a table that finished its playlist (`waiting`).
+      if (sisbot.state === 'paused') {
+        sisbot.state = 'playing';
+        sisbot.is_waiting_between_tracks = 'false';
+      }
       return pick(sisbot, ['id', 'is_waiting_between_tracks', 'state', 'active_track']);
     },
     pause: () => {
@@ -118,6 +123,13 @@ export async function startFakeSisbot({ port = 0, host = '127.0.0.1', socket = t
     set_track: (data) => {
       if (!data || !data.id) {
         return { err: 'No track', resp: null };
+      }
+      if (
+        sisbot.active_playlist_id === 'false' &&
+        sisbot.active_track?.id === data.id &&
+        sisbot.state === 'playing'
+      ) {
+        return { err: 'already playing', resp: null };
       }
       const track = { ...(models.get(data.id) ?? {}), ...data };
       models.set(data.id, track);
@@ -208,9 +220,18 @@ export async function startFakeSisbot({ port = 0, host = '127.0.0.1', socket = t
       playlist.active_track_index = next;
       playlist.active_track_id = playlist.tracks[next].id;
       sisbot.active_track = playlist.tracks[next];
+      // Like the server: `waiting` is pushed while the next track starts.
+      sisbot.state = 'waiting';
+      push(pick(sisbot, ['id', 'state']));
       sisbot.state = 'playing';
       push(pick(playlist, ['id', 'active_track_index', 'active_track_id']));
       push(pick(sisbot, ['id', 'state', 'active_track']));
+    },
+    /** The end of a single track: the server pauses, waiting between tracks. */
+    finishSingleTrack() {
+      sisbot.state = 'paused';
+      sisbot.is_waiting_between_tracks = 'true';
+      push(pick(sisbot, ['id', 'state', 'is_waiting_between_tracks']));
     },
     /** The end of a playlist without loop: the table waits. */
     finishPlayback() {

@@ -171,8 +171,10 @@ export function createApp(gladys, options = {}) {
         playlist: snap.playlist ?? '',
       });
     }
-    if (before.moving === true && snap.status === 'waiting') {
-      log.info('The table finished playing');
+    // `moving` stays true while a stop settles (Table `settleMs`): the
+    // `waiting` pushed between two tracks never gets here.
+    if (before.moving === true && snap.moving === false && snap.ended) {
+      log.debug('The table finished playing');
       fire('playback_finished', { device: deviceId(), playlist: snap.playlist ?? '' });
     }
   }
@@ -279,6 +281,15 @@ export function createApp(gladys, options = {}) {
     // A Gladys reconnection (or a new language) keeps the table link.
     if (!(same && ctx.table)) {
       startTable();
+    } else if (ctx.table.online) {
+      // The core keeps the connection status in memory only: a restarted
+      // Gladys needs it again.
+      await gladys.setConnectionStatus(true);
+    } else if (ctx.failureLogged) {
+      await gladys.setConnectionStatus(
+        false,
+        localized(STATUS.unreachable, ctx.config.host, ctx.config.port),
+      );
     }
     if (!ctx.table) {
       await gladys.setConnectionStatus(false, localized(STATUS.noHost));

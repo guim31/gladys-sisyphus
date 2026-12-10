@@ -286,6 +286,14 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
   `play` ensuite. Le serveur refuse `play` dans les 3 s qui suivent une pause
   (`Still waiting for Pause to complete`).
 - `play_next_track` n'agit que si la table est « homée » : pas de piste suivante exposée.
-- États : `play` = 1 pour `playing`, `homing` et `streaming` (la bille bouge), pour éviter un
-  battement 1/0/1 à chaque changement de playlist. `playback_finished` = passage d'un état en
-  mouvement à `waiting`, ce qu'une pause (`paused`) ne déclenche pas.
+- États : `play` = 1 pour `playing`, `homing` et `streaming` (la bille bouge). **Entre deux pistes,
+  le serveur pousse `waiting` alors que la piste suivante démarre déjà**, puis `playing` (et
+  `waiting` dure ~1 s avant un `homing`) : un arrêt qui suit un état en mouvement n'est retenu
+  qu'après `settleMs` (4 s, `Table.trackMotion`), d'où ni battement 1/0/1 ni fin de lecture à
+  chaque piste. `playback_finished` = arrêt retenu en `waiting` (fin de playlist) ou en `paused`
+  avec `is_waiting_between_tracks: "true"` hors playlist (fin d'une piste seule) ; une pause de
+  l'utilisateur ne le déclenche pas.
+- `play` ne fait que reprendre le traceur : sur une table en `waiting` rien ne bouge. La lecture
+  relance alors `set_playlist` (ou `set_track`). `set_track` sur la piste seule déjà en cours
+  répond `already playing` : traité comme un succès.
+- Le cœur ne garde le statut de connexion qu'en mémoire : le renvoyer à chaque `connected` du SDK.

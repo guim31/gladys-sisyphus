@@ -130,6 +130,79 @@ test('the triggers: a new track, the end of the playback', async () => {
   }
 });
 
+test('between two tracks, the transient waiting is neither an end nor a pause', async () => {
+  const world = await createWorld();
+  try {
+    await until(() => world.fake.sockets.size === 1, 'the socket');
+    await until(() => world.state('track') === 'Tensig 1', 'the first track');
+    const plays = () =>
+      world.gladys.fake.states
+        .filter((s) => s.device_feature_external_id === world.feature('play').external_id)
+        .map((s) => s.state);
+    const before = plays().length;
+    world.fake.finishTrack();
+    await until(() => world.state('track') === 'Sine', 'the new track');
+    await sleep(300);
+    assert.deepEqual(
+      world.gladys.fake.sceneEvents.map((e) => e.key),
+      ['track_changed'],
+    );
+    assert.ok(!plays().slice(before).includes(0), 'no 1/0/1 flap of the play feature');
+  } finally {
+    await world.close();
+  }
+});
+
+test('the end of a single track fires playback_finished; play starts it again', async () => {
+  const world = await createWorld();
+  try {
+    await until(() => world.fake.sockets.size === 1, 'the socket');
+    const device = world.device().external_id;
+    assert.equal(
+      (await world.gladys.fake.sceneAction('play_track', { device, track: 'Sine' })).success,
+      true,
+    );
+    await until(() => world.state('playlist') === 'none', 'a single track');
+    world.fake.finishSingleTrack();
+    await until(
+      () => world.gladys.fake.sceneEvents.some((e) => e.key === 'playback_finished'),
+      'playback_finished',
+    );
+    await until(() => world.state('play') === 0, 'stopped');
+    assert.ok(!world.logger.lines.info.some((l) => l.includes('finished')));
+  } finally {
+    await world.close();
+  }
+});
+
+test('play on a table that finished its playlist starts the playlist again', async () => {
+  const world = await createWorld();
+  try {
+    await until(() => world.fake.sockets.size === 1, 'the socket');
+    await until(() => world.state('track') === 'Tensig 1', 'the first track');
+    world.fake.finishPlayback();
+    await until(() => world.state('play') === 0, 'stopped');
+    const ack = await world.gladys.fake.setValue(world.device(), world.feature('play'), 1);
+    assert.equal(ack.success, true);
+    assert.equal(world.fake.calls.at(-1).endpoint, 'set_playlist');
+    await until(() => world.state('play') === 1, 'moving again');
+  } finally {
+    await world.close();
+  }
+});
+
+test('a Gladys reconnection sends the connection status again', async () => {
+  const world = await createWorld();
+  try {
+    await until(() => world.gladys.fake.connectionStatus.connected === true, 'connected');
+    world.gladys.fake.connectionStatus.connected = undefined;
+    world.gladys.emit('connected');
+    await until(() => world.gladys.fake.connectionStatus.connected === true, 'sent again');
+  } finally {
+    await world.close();
+  }
+});
+
 test('without socket.io the states come from the HTTP fallback', async () => {
   const world = await createWorld({ socket: false, config: { fallback_interval: 10 } });
   try {
