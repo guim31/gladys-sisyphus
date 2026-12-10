@@ -1,67 +1,91 @@
-# Template de démonstration
+# Sisyphus
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Pilotez une table de sable cinétique Sisyphus depuis Gladys, sur votre réseau local : la réveiller
+ou la mettre en veille, lancer et mettre en pause, choisir une playlist, suivre la piste en cours de
+dessin, régler la luminosité de l'éclairage et la vitesse de la bille. L'intégration dialogue avec
+la table comme l'application Sisyphus : l'API HTTP du serveur de la table (port 3002) pour les
+commandes, et sa connexion en direct (Socket.IO) pour les changements, si bien qu'une pause faite
+depuis l'application s'affiche aussitôt dans Gladys.
+
+> **Développée sans le matériel : vos retours sont les bienvenus.** L'intégration suit le code du
+> serveur de la table et la bibliothèque `sisyphus-control` utilisée par Home Assistant, et a été
+> testée contre une table simulée. Si quelque chose se comporte autrement chez vous, dites-le sur le
+> forum Gladys ou dans une issue GitHub.
 
 ## Ce que vous obtenez
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+Un appareil par table, nommé comme dans l'application Sisyphus, avec :
+
+| Fonctionnalité     | Ce qu'elle fait                                                              |
+| ------------------ | ---------------------------------------------------------------------------- |
+| **Éveil**          | allumé = éveillée, éteint = en veille (lumière éteinte, bille en pause)      |
+| **Lecture**        | allumé = la bille dessine (ou revient au centre), éteint = en pause ou finie |
+| **Luminosité**     | l'éclairage de la table, de 0 à 100 %                                        |
+| **Vitesse**        | la vitesse de la bille, de 0 à 100 % de la plage de la table                 |
+| **Playlist**       | la playlist en cours, à choisir parmi les playlists de la table              |
+| **Piste en cours** | le nom de la piste en cours de dessin (lecture seule)                        |
+
+La liste des playlists est lue sur la table : une playlist ajoutée dans l'application apparaît dans
+les choix. « Aucune (piste seule) » signifie que la table dessine une piste hors de toute playlist.
 
 ## Configuration
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
-
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+1. Repérez l'**adresse IP** de la table (réglages de la table dans l'application Sisyphus, ou votre
+   box) et fixez-la dans votre box.
+2. Dans Gladys, ouvrez l'intégration et saisissez l'**adresse IP**. Le **port** reste à 3002.
+3. L'**intervalle de secours** (60 s par défaut) est la fréquence à laquelle Gladys lit l'état quand
+   la connexion en direct est coupée ; avec la connexion en direct, les changements arrivent
+   aussitôt.
+4. La **langue** fixe les noms des fonctionnalités (à l'ajout de l'appareil) et les textes envoyés
+   aux scènes.
+5. Ouvrez l'onglet **Découverte** et ajoutez la table.
 
 ## Actions
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+**Tester la connexion** lit la table et répond avec son nom et le nombre de playlists et de pistes,
+ou dit pourquoi cela a échoué.
 
 ## Scènes
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+Déclencheurs :
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+- **Sisyphus : nouvelle piste** : la table commence à dessiner une autre piste. La scène reçoit la
+  piste et la playlist (pour l'annoncer, par exemple). Vous pouvez filtrer sur un nom de piste.
+- **Sisyphus : dessin terminé** : la table s'est arrêtée seule à la fin de sa playlist ou de sa
+  piste. Une pause ne le déclenche pas.
+
+Actions :
+
+- **Sisyphus : lancer une playlist** : par son nom (sans tenir compte des majuscules), dans l'ordre
+  ou au hasard.
+- **Sisyphus : dessiner une piste** : une seule piste de la bibliothèque, par son nom.
+
+Les fonctionnalités s'utilisent aussi comme d'habitude : réveiller la table le matin, la mettre en
+pause la nuit, baisser sa lumière avec celle de la pièce.
 
 ## Tableau de bord
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+Le widget **Table Sisyphus** affiche l'état, la playlist, la piste et la luminosité, avec un bouton
+lecture/pause et un bouton veille/réveil. Chaque bloc peut être masqué dans les réglages du widget.
+
+## Limites
+
+- Une table par intégration.
+- Les pistes ne sont pas proposées dans une fonctionnalité (une bibliothèque en compte des
+  centaines) : utilisez l'action de scène pour en dessiner une par son nom.
+- Pas de piste suivante ou précédente : le serveur de la table ne l'offre que dans des conditions
+  que l'application maîtrise.
+- Les motifs et couleurs des LED, la programmation de la veille et les réglages aléatoire et boucle
+  restent dans l'application Sisyphus (l'action de scène peut fixer l'aléatoire en lançant une
+  playlist).
+- Réseau local uniquement : Gladys et la table doivent se joindre (pas de cloud).
 
 ## Dépannage
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+- **« Pas de réponse de la table Sisyphus »** : vérifiez l'adresse IP, que la table est allumée et
+  sur le même réseau que Gladys, et que l'application Sisyphus la joint.
+- **« Réponse inattendue »** : l'adresse n'est pas celle d'une table Sisyphus.
+- **Les valeurs arrivent en retard** : la connexion en direct est coupée et Gladys lit l'état à
+  l'intervalle de secours ; elle se reconnecte seule.
+- Pour le détail, passez le niveau de journal en debug (`LOG_LEVEL=debug`) et consultez les
+  journaux de l'intégration.
