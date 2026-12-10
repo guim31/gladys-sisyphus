@@ -1,93 +1,101 @@
+// -----------------------------------------------------------------------------
+// Scene actions against the fake table: success in green, every failure in
+// red with a message in the four languages.
+// -----------------------------------------------------------------------------
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { DEVICE_BLUEPRINTS } from '../src/devices/index.js';
-import { MOTION_DETECTED_TRIGGER, motionSensor } from '../src/devices/motionSensor.js';
-import { SCENE_ACTIONS } from '../src/scenes.js';
-import { normalizeConfig } from '../src/config.js';
+import { createWorld, sleep, until } from './helpers/world.js';
 
-const manifest = JSON.parse(
-  await readFile(new URL('../gladys-assistant-integration.json', import.meta.url), 'utf8'),
-);
-const config = normalizeConfig();
+const EVENING = '452e628f-fe10-4858-9ed0-fc4b47b6d2e9';
 
-const declarationOf = (list, key) => manifest[list].find((entry) => entry.key === key);
-const keysOf = (list) => (list ?? []).map((entry) => entry.key);
-const deviceIdOf = (gladys, key) =>
-  DEVICE_BLUEPRINTS.find((bp) => bp.key === key).deviceExternalId(gladys);
-
-// Let the async interval callback run to completion.
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-test('the motion sensor fires one motion_detected event per detection, none on the clear', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
+test('play_playlist: by name, case ignored, with shuffle', async () => {
+  const world = await createWorld();
   try {
-    t.mock.timers.tick(60_000);
-    await flush();
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'one detection, one event');
-    assert.equal(gladys.fake.sceneEvents[0].key, MOTION_DETECTED_TRIGGER);
-    assert.equal(gladys.fake.states.at(-1).state, 1, 'the state is still published');
-
-    t.mock.timers.tick(10_000);
-    await flush();
-    assert.equal(gladys.fake.states.at(-1).state, 0, 'the detection is cleared');
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'the clear fires no event');
+    const device = world.device().external_id;
+    const ack = await world.gladys.fake.sceneAction('play_playlist', {
+      device,
+      playlist: 'evening',
+      shuffle: 'off',
+    });
+    assert.equal(ack.success, true);
+    assert.deepEqual(ack.data.outputs, { playlist: 'Evening' });
+    const call = world.fake.calls.find((c) => c.endpoint === 'set_playlist');
+    assert.equal(call.data.id, EVENING);
+    assert.equal(call.data.is_shuffle, 'false');
+    await until(() => world.state('playlist') === EVENING, 'the playlist state');
   } finally {
-    stopPush();
+    await world.close();
   }
 });
 
-test('motion_detected data only carries keys the trigger declares', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
+test('play_playlist: unknown name, missing name, wrong device', async () => {
+  const world = await createWorld();
   try {
-    t.mock.timers.tick(60_000);
-    await flush();
+    const device = world.device().external_id;
+    const unknown = await world.gladys.fake.sceneAction('play_playlist', {
+      device,
+      playlist: 'Morning',
+    });
+    assert.equal(unknown.success, false);
+    assert.equal(
+      unknown.error.fr,
+      'Pas de playlist « Morning » sur la table. Playlists : Default Playlist, Evening.',
+    );
+    const missing = await world.gladys.fake.sceneAction('play_playlist', { device });
+    assert.equal(missing.success, false);
+    assert.equal(missing.error.de, 'Wähle eine Playlist.');
+    const other = await world.gladys.fake.sceneAction('play_playlist', {
+      device: 'ext:other:table:x',
+      playlist: 'Evening',
+    });
+    assert.equal(other.success, false);
+    assert.match(other.error.es, /Elija la mesa Sisyphus/);
+    assert.equal(world.fake.calls.filter((c) => c.endpoint === 'set_playlist').length, 0);
   } finally {
-    stopPush();
-  }
-  const [{ data }] = gladys.fake.sceneEvents;
-  const trigger = declarationOf('scene_triggers', MOTION_DETECTED_TRIGGER);
-  // The core keeps the `fields` keys (filters) and the `variables` keys
-  // (exposed to the scene): any other key would be silently dropped.
-  const declared = [...keysOf(trigger.fields), ...keysOf(trigger.variables)];
-  for (const [key, value] of Object.entries(data)) {
-    assert.ok(declared.includes(key), `data.${key} is not declared, the core would drop it`);
-    assert.ok(value === null || typeof value !== 'object', `data.${key} must be a primitive`);
-  }
-  // A `"source": "devices"` filter stores a device external_id.
-  assert.equal(data.device, deviceIdOf(gladys, 'motion-sensor'));
-  const targets = trigger.fields.find((field) => field.key === 'target').options;
-  assert.ok(
-    targets.some((option) => option.value === data.target),
-    `data.target "${data.target}" must be one of the filter options`,
-  );
-});
-
-test('identify_device signals the chosen device and returns the declared outputs', async () => {
-  const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'light') },
-    config,
-  });
-  assert.deepEqual(outputs, { signalled: true });
-  const declared = keysOf(declarationOf('scene_actions', 'identify_device').outputs);
-  for (const key of Object.keys(outputs)) {
-    assert.ok(declared.includes(key), `output "${key}" is not declared, the core would drop it`);
+    await world.close();
   }
 });
 
-test('identify_device reports a device that cannot signal itself through its output', async () => {
-  // Not a failure: a scene action is never a condition, the scene author
-  // gates the following actions on the output instead.
-  const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'weather-station') },
-    config,
-  });
-  assert.deepEqual(outputs, { signalled: false });
+test('play_track: a track of the library, alone; a paused table starts it by itself', async () => {
+  const world = await createWorld();
+  try {
+    await world.gladys.fake.setValue(world.device(), world.feature('play'), 0);
+    await sleep(350);
+    const device = world.device().external_id;
+    const ack = await world.gladys.fake.sceneAction('play_track', { device, track: 'SINE' });
+    assert.equal(ack.success, true);
+    assert.deepEqual(ack.data.outputs, { track: 'Sine' });
+    const endpoints = world.fake.calls.map((c) => c.endpoint);
+    // The server starts the new selection: no needless `play`.
+    assert.equal(endpoints.at(-1), 'set_track');
+    await until(() => world.state('track') === 'Sine', 'the track state');
+    await until(() => world.state('playlist') === 'none', 'no playlist');
+    world.fake.sisbot.state = 'playing';
+    // The server refuses the single track it is drawing: still a success.
+    const again = await world.gladys.fake.sceneAction('play_track', { device, track: 'Sine' });
+    assert.equal(again.success, true);
+
+    const unknown = await world.gladys.fake.sceneAction('play_track', { device, track: 'Nope' });
+    assert.equal(unknown.success, false);
+    assert.equal(unknown.error.en, 'No track "Nope" in the library of the table.');
+  } finally {
+    await world.close();
+  }
+});
+
+test('a table that stopped answering: red message', async () => {
+  const world = await createWorld();
+  try {
+    world.fake.down();
+    const ack = await world.gladys.fake.sceneAction('play_track', {
+      device: world.device().external_id,
+      track: 'Sine',
+    });
+    assert.equal(ack.success, false);
+    assert.equal(ack.error.fr, 'La table ne répond pas.');
+    world.fake.up();
+  } finally {
+    await world.close();
+  }
 });

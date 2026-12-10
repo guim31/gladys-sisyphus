@@ -1,45 +1,69 @@
 // -----------------------------------------------------------------------------
-// Integration configuration.
-//
-// The configuration is filled in by the user in Gladys, from the `config_schema`
-// declared in `gladys-assistant-integration.json`. The SDK fetches it for you
-// (`gladys.getConfig()`) and notifies you of every change through
-// `gladys.onConfigUpdated()`.
-//
-// This module only provides defaults and normalizes the received object, so the
-// rest of the code never has to deal with `undefined`.
+// Configuration: defaults (mirrors of the manifest `config_schema`) and
+// normalization, so the rest of the code never deals with a missing or
+// mistyped value.
 // -----------------------------------------------------------------------------
 
-// Defaults: they MUST stay consistent with the `default` values declared in the
-// `config_schema` of the manifest.
-export const DEFAULT_CONFIG = {
-  latitude: 48.8566, // Paris
-  longitude: 2.3522,
-  unit: 'celsius', // 'celsius' | 'fahrenheit'
-  // Seconds between two reads of the polled sensors. Gladys polls at most once
-  // a minute: slower intervals are applied by skipping polls (see
-  // createPoller in src/devices/index.js).
-  poll_frequency: 300,
-  // Reserved key (NOT in config_schema): because the manifest declares both
-  // 'local' and 'cloud' in its `transports` field, Gladys shows a standard
-  // "Prefer the local connection" toggle and sends the user's choice here.
-  // Read-only for the integration; defaults to true.
-  GLADYS_PREFER_LOCAL: true,
-};
+export const LANGUAGES = Object.freeze(['en', 'fr', 'de', 'es']);
+
+/** Bounds of the fallback interval, seconds (integers: the form has no step). */
+export const FALLBACK_BOUNDS = Object.freeze({ min: 10, max: 3600 });
+
+export const DEFAULT_CONFIG = Object.freeze({
+  host: '',
+  port: 3002,
+  fallback_interval: 60,
+  language: 'fr',
+});
+
+const HOST = /^[A-Za-z0-9.\-:[\]]{1,253}$/;
 
 /**
- * Merge the user config with the defaults.
- * @param {Record<string, unknown>} raw config returned by the SDK
+ * `http://192.0.2.10:3002/` -> `{ host: '192.0.2.10', port: 3002 }`: what
+ * users paste from a browser. The port is kept only when one was typed.
  */
-export function normalizeConfig(raw = {}) {
+export function parseHost(value) {
+  let host = String(value ?? '').trim();
+  host = host.replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
+  let port;
+  // `[IPv6]` or `[IPv6]:port`.
+  const bracketed = host.match(/^\[([0-9A-Fa-f:.]+)\](?::(\d+))?$/);
+  if (bracketed) {
+    host = bracketed[1];
+    port = bracketed[2] === undefined ? undefined : Number(bracketed[2]);
+  }
+  // `host:port` (one colon only: an IPv6 address has several).
+  else if ((host.match(/:/g) ?? []).length === 1) {
+    port = Number(host.slice(host.indexOf(':') + 1));
+    host = host.slice(0, host.indexOf(':'));
+  }
   return {
-    ...DEFAULT_CONFIG,
-    ...raw,
-    // Force the types: config may arrive as strings from a form.
-    latitude: Number(raw.latitude ?? DEFAULT_CONFIG.latitude),
-    longitude: Number(raw.longitude ?? DEFAULT_CONFIG.longitude),
-    poll_frequency: Number(raw.poll_frequency ?? DEFAULT_CONFIG.poll_frequency),
-    // The preference is a boolean; anything but an explicit false means true.
-    GLADYS_PREFER_LOCAL: raw.GLADYS_PREFER_LOCAL !== false,
+    host: HOST.test(host) ? host : '',
+    port: Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined,
+  };
+}
+
+const integer = (value, fallback, min, max) => {
+  const number = Number(typeof value === 'string' ? value.trim().replace(',', '.') : value);
+  if (value === '' || value === null || value === undefined || !Number.isFinite(number)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, Math.round(number)));
+};
+
+/** @param {Record<string, unknown>} raw the config returned by the SDK */
+export function normalizeConfig(raw = {}) {
+  const source = raw ?? {};
+  const parsed = parseHost(source.host);
+  return {
+    host: parsed.host,
+    port: parsed.port ?? integer(source.port, DEFAULT_CONFIG.port, 1, 65535),
+    fallback_interval: integer(
+      source.fallback_interval,
+      DEFAULT_CONFIG.fallback_interval,
+      FALLBACK_BOUNDS.min,
+      FALLBACK_BOUNDS.max,
+    ),
+    language: LANGUAGES.includes(source.language) ? source.language : DEFAULT_CONFIG.language,
   };
 }

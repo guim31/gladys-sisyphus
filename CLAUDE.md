@@ -32,16 +32,19 @@ pushing.
 
 ```
 index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+src/app.js                        createApp(gladys): config, table lifecycle, publications, setValue, triggers
+src/sisyphus/http.js              POST /sisbot/<endpoint> (form body data={"data":...}), SisbotError
+src/sisyphus/socket.js            minimal Socket.IO 2 / Engine.IO 3 client over the global WebSocket
+src/sisyphus/table.js             Table: models merged by id, socket + HTTP fallback, commands, snapshot()
+src/devices.js                    the table -> one Gladys device and its states (pure)
+src/scenes.js                     scene actions (play_playlist, play_track) and trigger keys
+src/widgets.js                    dashboard widget `sand_table`
+src/i18n.js, src/errors.js        texts in en/fr/de/es, ActionFailure, failureOf
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
-.github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
+gladys-assistant-integration.json manifest
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys
+test/helpers/fakeSisbot.js        fake table: node:http + socket.io 2.x (devDependency), like the server
+test/fixtures/sisbot/             a `connect` answer (collection), anonymized
 ```
 
 ## Rules
@@ -259,3 +262,38 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Docs `en`, `fr`, `de`, `es` avec les mêmes sections.
 - Chauffe, ouverture, sécurité : ne rien rendre pilotable « comme un thermostat » ou par un assistant
   vocal quand une erreur serait dangereuse (leçon d'OctoPrint).
+
+## Sisyphus (intégration)
+
+- API de la table : serveur Node « sisbot » (code Sisyphus Industries, copie publique
+  `msoe-sisyphus-sd/msoe-sisbot`), port 3002. `POST /sisbot/<endpoint>`, corps
+  `application/x-www-form-urlencoded` `data=<JSON de { data: … }>`, réponse `{ err, resp }`. Le
+  serveur pousse ensuite `resp` aux sockets (`socket_update`), sauf pour `state` et `connect`.
+  Un endpoint inconnu lève côté serveur et **ne répond jamais** : délai d'attente.
+- `connect` renvoie toute la collection (playlists, pistes, état de la table en dernier) ;
+  `state` renvoie `[état sans playlist_ids/track_ids, playlist active sans tracks]` : fusionner
+  clé par clé, ne jamais remplacer un modèle. Les pushes portent `{ id, clé modifiée }` **sans
+  `type`** : l'id de la table (`pi_<série du Pi>`) se retient au premier modèle `type: sisbot`.
+- Booléens en chaînes (`"true"`/`"false"`), `active_playlist_id: "false"` et
+  `active_track: { id: "false" }` pour « rien ». `brightness` et `speed` entre 0 et 1.
+- Socket.IO **2.x** (Engine.IO 3) : c'est le **client** qui envoie le ping (`2`) toutes les
+  `pingInterval` (1 s sur la table), le serveur coupe après `pingInterval + pingTimeout` (8 s).
+  Le serveur émet `set` avec l'état dès la connexion. Pas de dépendance : client maison sur le
+  `WebSocket` global de Node ≥ 22 ; le faux serveur des tests utilise le vrai `socket.io@2`
+  (devDependency, absent de l'image).
+- `set_playlist` veut **l'objet playlist entier** (comme `sisyphus-control`), `set_track` l'objet
+  piste. Sur une table en pause, la nouvelle sélection est chargée mais peut rester en pause :
+  `play` ensuite. Le serveur refuse `play` dans les 3 s qui suivent une pause
+  (`Still waiting for Pause to complete`).
+- `play_next_track` n'agit que si la table est « homée » : pas de piste suivante exposée.
+- États : `play` = 1 pour `playing`, `homing` et `streaming` (la bille bouge). **Entre deux pistes,
+  le serveur pousse `waiting` alors que la piste suivante démarre déjà**, puis `playing` (et
+  `waiting` dure ~1 s avant un `homing`) : un arrêt qui suit un état en mouvement n'est retenu
+  qu'après `settleMs` (4 s, `Table.trackMotion`), d'où ni battement 1/0/1 ni fin de lecture à
+  chaque piste. `playback_finished` = arrêt retenu en `waiting` (fin de playlist) ou en `paused`
+  avec `is_waiting_between_tracks: "true"` hors playlist (fin d'une piste seule) ; une pause de
+  l'utilisateur ne le déclenche pas.
+- `play` ne fait que reprendre le traceur : sur une table en `waiting` rien ne bouge. La lecture
+  relance alors `set_playlist` (ou `set_track`). `set_track` sur la piste seule déjà en cours
+  répond `already playing` : traité comme un succès.
+- Le cœur ne garde le statut de connexion qu'en mémoire : le renvoyer à chaque `connected` du SDK.

@@ -1,77 +1,121 @@
+// -----------------------------------------------------------------------------
+// The dashboard widget: content valid for the core (budget, references to
+// real features), localized, every block hideable, buttons in green / red.
+// -----------------------------------------------------------------------------
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
-import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { buildDiscoveredDevices } from '../src/devices/index.js';
-import { simulateLanSession } from '../src/devices/plug.js';
-import { DEMO_STATUS_WIDGET, WIDGETS, refreshWidgets } from '../src/widgets.js';
-import { normalizeConfig } from '../src/config.js';
+import { createWorld, sleep, until } from './helpers/world.js';
 
-const gladys = createFakeGladys();
-const config = normalizeConfig();
-const demoStatus = WIDGETS[DEMO_STATUS_WIDGET];
+const get = async (world, settings, language = 'fr') => {
+  const ack = await world.gladys.fake.widgetGet('sand_table', { settings, language });
+  return { ...ack, data: ack.data?.content };
+};
 
-// What the SDK passes to onWidgetGet, plus the config index.js adds.
-const getContent = (cfg = config) =>
-  demoStatus.get(gladys, { settings: {}, language: 'en', units: 'metric', config: cfg });
+function checkContent(world, content) {
+  validateWidgetContent(content);
+  const ids = new Set(world.device().features.map((f) => f.external_id));
+  for (const component of content.components) {
+    if (component.device_feature) {
+      assert.ok(ids.has(component.device_feature), `unknown feature ${component.device_feature}`);
+    }
+  }
+  assert.ok(content.components.length <= 8);
+  assert.ok(content.components.filter((c) => c.type === 'text').length <= 2);
+}
 
-test('the demo_status content is rendered exactly as sent', async () => {
-  // [] = nothing the core would drop, truncate or trim to the content budget.
-  assert.deepEqual(validateWidgetContent(await getContent()), []);
-});
-
-test('the degraded plug connection content is valid too', async () => {
-  simulateLanSession(false);
+test('the widget shows the table, in the language of the request', async () => {
+  const world = await createWorld();
   try {
-    const content = await getContent();
-    assert.deepEqual(validateWidgetContent(content), []);
-    const status = content.components.find((component) => component.type === 'status');
-    assert.ok(
-      status.items.some((item) => item.color === 'warning'),
-      'degraded shows a warning',
+    const device = world.device().external_id;
+    const ack = await get(world, { device });
+    assert.equal(ack.success, true);
+    const content = ack.data;
+    checkContent(world, content);
+    assert.equal(content.components[0].text, 'Living room table');
+    const status = content.components.find((c) => c.type === 'status');
+    assert.deepEqual(
+      status.items.map((item) => item.value),
+      ['En lecture', 'Default Playlist', 'Tensig 1'],
     );
-  } finally {
-    simulateLanSession(true);
-  }
-});
+    const buttons = content.components.filter((c) => c.type === 'button');
+    assert.deepEqual(
+      buttons.map((b) => b.action.key),
+      ['pause', 'sleep'],
+    );
 
-test('the live tiles reference features the integration publishes', async () => {
-  const featureIds = new Set(
-    buildDiscoveredDevices(gladys, config).flatMap((device) =>
-      device.features.map((feature) => feature.external_id),
-    ),
-  );
-  const liveTiles = (await getContent()).components.filter((c) => c.device_feature);
-  assert.ok(liveTiles.length > 0, 'the template demonstrates a device-bound tile');
-  for (const tile of liveTiles) {
-    assert.ok(featureIds.has(tile.device_feature), `unknown feature ${tile.device_feature}`);
-  }
-});
+    // The name given in Gladys wins.
+    world.gladys.devices.find((d) => d.external_id === device).name = 'Sable';
+    assert.equal((await get(world, { device })).data.components[0].text, 'Sable');
 
-test('every button action of the content is handled and answers a short toast', async () => {
-  const buttons = (await getContent()).components.filter((c) => c.type === 'button' && c.action);
-  assert.ok(buttons.length > 0, 'the template demonstrates a widget action');
-  for (const { action } of buttons) {
-    const message = await demoStatus.action(gladys, {
-      actionKey: action.key,
-      params: action.params ?? {},
-      settings: {},
-      config,
+    const hidden = await get(world, {
+      device,
+      hidden: ['details', 'brightness', 'play_button', 'sleep_button'],
     });
-    assert.ok(message.en, 'the toast carries at least the mandatory `en` text');
-    assert.ok(message.en.length <= 200, 'toasts are capped at 200 characters');
+    assert.equal(hidden.data.components.length, 1);
+  } finally {
+    await world.close();
   }
 });
 
-test('an unknown widget action fails, so the user sees the error', async () => {
-  await assert.rejects(
-    demoStatus.action(gladys, { actionKey: 'unknown', params: {}, settings: {}, config }),
-    /Unknown widget action/,
-  );
+test('widget buttons: pause, play, sleep, wake', async () => {
+  const world = await createWorld();
+  try {
+    const settings = { device: world.device().external_id };
+    const action = (key) => world.gladys.fake.widgetAction('sand_table', key, {}, { settings });
+    const pause = await action('pause');
+    assert.equal(pause.success, true);
+    assert.equal(world.fake.sisbot.state, 'paused');
+    await sleep(350);
+    assert.equal((await action('play')).success, true);
+    assert.equal(world.fake.sisbot.state, 'playing');
+    assert.equal((await action('sleep')).success, true);
+    await until(() => world.app.table.snapshot().sleeping === true, 'asleep');
+    const asleep = await get(world, settings);
+    assert.deepEqual(
+      asleep.data.components.filter((c) => c.type === 'button').map((b) => b.action.key),
+      ['wake'],
+    );
+    assert.equal((await action('wake')).success, true);
+    assert.equal(world.fake.sisbot.is_sleeping, 'false');
+    const bad = await action('dance');
+    assert.equal(bad.success, false);
+    assert.equal(bad.error.fr, 'Valeur invalide.');
+  } finally {
+    await world.close();
+  }
 });
 
-test('refreshWidgets nudges every widget', () => {
-  const fresh = createFakeGladys();
-  refreshWidgets(fresh);
-  assert.deepEqual(fresh.fake.widgetRefreshes, Object.keys(WIDGETS));
+test('an unreachable table: red buttons, a red state, no buttons', async () => {
+  const world = await createWorld();
+  try {
+    const settings = { device: world.device().external_id };
+    world.fake.down();
+    const ack = await world.gladys.fake.widgetAction('sand_table', 'pause', {}, { settings });
+    assert.equal(ack.success, false);
+    assert.equal(ack.error.en, 'The table does not answer.');
+    world.fake.dropSockets();
+    await until(() => world.app.table.online === false, 'offline');
+    const content = (await get(world, settings, 'en')).data;
+    checkContent(world, content);
+    const status = content.components.find((c) => c.type === 'status');
+    assert.equal(status.items[0].value, 'Unreachable');
+    assert.equal(content.components.filter((c) => c.type === 'button').length, 0);
+    world.fake.up();
+  } finally {
+    await world.close();
+  }
+});
+
+test('a widget for no device of this integration', async () => {
+  const world = await createWorld();
+  try {
+    const ack = await get(world, { device: 'ext:other:x' }, 'de');
+    assert.equal(ack.success, true);
+    validateWidgetContent(ack.data);
+    assert.equal(ack.data.components.length, 1);
+  } finally {
+    await world.close();
+  }
 });

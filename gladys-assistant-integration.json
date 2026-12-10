@@ -1,177 +1,539 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Sisyphus",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Sisyphus kinetic sand tables, local: play/pause, playlist, track, lights and speed.",
+    "fr": "Tables de sable cinétiques Sisyphus en local : lecture, playlist, piste, lumière et vitesse.",
+    "de": "Sisyphus-Sandtische lokal: Wiedergabe, Playlist, Track, Licht und Geschwindigkeit.",
+    "es": "Mesas de arena cinéticas Sisyphus en local: reproducción, lista, pista, luz y velocidad."
   },
   "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "docker_image": "ghcr.io/guim31/gladys-sisyphus:1.0.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "cover_image": "https://raw.githubusercontent.com/guim31/gladys-sisyphus/main/cover.png",
+  "categories": ["multimedia", "lighting"],
+  "transports": ["local"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Your table",
+        "fr": "Votre table",
+        "de": "Dein Tisch",
+        "es": "Su mesa"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "The integration talks to the table over the local network (port 3002), like the Sisyphus app. Live updates, with a periodic read as a fallback.",
+        "fr": "L'intégration dialogue avec la table sur le réseau local (port 3002), comme l'application Sisyphus. Mises à jour en direct, avec une lecture périodique de secours.",
+        "de": "Die Integration spricht über das lokale Netzwerk (Port 3002) mit dem Tisch, wie die Sisyphus-App. Live-Updates, mit regelmäßigem Abruf als Reserve.",
+        "es": "La integración se comunica con la mesa por la red local (puerto 3002), como la aplicación Sisyphus. Actualizaciones en directo, con una lectura periódica de respaldo."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://sisyphus-industries.com/",
+          "label": {
+            "en": "Sisyphus Industries",
+            "fr": "Sisyphus Industries",
+            "de": "Sisyphus Industries",
+            "es": "Sisyphus Industries"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
-      },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
+      "key": "host",
+      "type": "string",
       "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "label": {
+        "en": "IP address of the table",
+        "fr": "Adresse IP de la table",
+        "de": "IP-Adresse des Tischs",
+        "es": "Dirección IP de la mesa"
+      },
+      "description": {
+        "en": "Found in the table settings of the Sisyphus app, or in your router. Give it a fixed address.",
+        "fr": "Visible dans les réglages de la table de l'application Sisyphus, ou dans votre box. Fixez-la.",
+        "de": "In den Tisch-Einstellungen der Sisyphus-App oder in deinem Router. Lege sie fest.",
+        "es": "Visible en los ajustes de la mesa de la aplicación Sisyphus, o en su router. Fíjela."
+      },
+      "placeholder": {
+        "en": "e.g. 192.168.1.60",
+        "fr": "ex. 192.168.1.60",
+        "de": "z. B. 192.168.1.60",
+        "es": "p. ej. 192.168.1.60"
+      }
     },
     {
-      "key": "longitude",
+      "key": "fallback_interval",
       "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "required": false,
+      "default": 60,
+      "min": 10,
+      "max": 3600,
+      "label": {
+        "en": "Fallback interval (s)",
+        "fr": "Intervalle de secours (s)",
+        "de": "Reserve-Intervall (s)",
+        "es": "Intervalo de respaldo (s)"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
+      "description": {
+        "en": "How often the state is read while the live connection is down.",
+        "fr": "Fréquence de lecture de l'état quand la connexion en direct est coupée.",
+        "de": "Wie oft der Zustand gelesen wird, solange die Live-Verbindung getrennt ist.",
+        "es": "Frecuencia de lectura del estado mientras la conexión en directo está cortada."
+      }
     },
     {
-      "key": "unit",
+      "key": "port",
+      "type": "number",
+      "required": false,
+      "default": 3002,
+      "min": 1,
+      "max": 65535,
+      "label": {
+        "en": "Port",
+        "fr": "Port",
+        "de": "Port",
+        "es": "Puerto"
+      },
+      "description": {
+        "en": "Port of the table's server. Keep 3002.",
+        "fr": "Port du serveur de la table. Gardez 3002.",
+        "de": "Port des Tisch-Servers. Behalte 3002.",
+        "es": "Puerto del servidor de la mesa. Mantenga 3002."
+      }
+    },
+    {
+      "key": "language",
       "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
       "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
-    },
-    {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
-      "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+      "default": "fr",
+      "label": {
+        "en": "Language of the feature names",
+        "fr": "Langue des noms de fonctionnalités",
+        "de": "Sprache der Funktionsnamen",
+        "es": "Idioma de los nombres de funciones"
       },
-      "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "description": {
+        "en": "Applies to devices added afterwards, and to scene messages.",
+        "fr": "S'applique aux appareils ajoutés ensuite, et aux messages des scènes.",
+        "de": "Gilt für danach hinzugefügte Geräte und für Szenen-Meldungen.",
+        "es": "Se aplica a los dispositivos añadidos después y a los mensajes de escenas."
+      },
+      "options": [
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais",
+            "de": "Englisch",
+            "es": "Inglés"
+          }
+        },
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français",
+            "de": "Französisch",
+            "es": "Francés"
+          }
+        },
+        {
+          "value": "de",
+          "label": {
+            "en": "German",
+            "fr": "Allemand",
+            "de": "Deutsch",
+            "es": "Alemán"
+          }
+        },
+        {
+          "value": "es",
+          "label": {
+            "en": "Spanish",
+            "fr": "Espagnol",
+            "de": "Spanisch",
+            "es": "Español"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
+      "key": "check_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion",
+        "de": "Verbindung testen",
+        "es": "Probar la conexión"
+      },
+      "timeout_seconds": 20
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "track_changed",
+      "label": {
+        "en": "Sisyphus: new track",
+        "fr": "Sisyphus : nouvelle piste",
+        "de": "Sisyphus: neuer Track",
+        "es": "Sisyphus: nueva pista"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "The table starts drawing another track.",
+        "fr": "La table commence à dessiner une autre piste.",
+        "de": "Der Tisch beginnt, einen anderen Track zu zeichnen.",
+        "es": "La mesa empieza a dibujar otra pista."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
+          "required": false,
+          "label": {
+            "en": "Table",
+            "fr": "Table",
+            "de": "Tisch",
+            "es": "Mesa"
+          }
         },
         {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
+          "key": "track",
+          "type": "string",
+          "required": false,
+          "label": {
+            "en": "Track name (optional)",
+            "fr": "Nom de la piste (facultatif)",
+            "de": "Name des Tracks (optional)",
+            "es": "Nombre de la pista (opcional)"
+          },
+          "placeholder": {
+            "en": "e.g. Erase",
+            "fr": "ex. Erase",
+            "de": "z. B. Erase",
+            "es": "p. ej. Erase"
+          }
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "track",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Track",
+            "fr": "Piste",
+            "de": "Track",
+            "es": "Pista"
+          }
+        },
+        {
+          "key": "playlist",
+          "type": "string",
+          "label": {
+            "en": "Playlist",
+            "fr": "Playlist",
+            "de": "Playlist",
+            "es": "Lista"
+          }
+        }
+      ]
+    },
+    {
+      "key": "playback_finished",
+      "label": {
+        "en": "Sisyphus: drawing finished",
+        "fr": "Sisyphus : dessin terminé",
+        "de": "Sisyphus: Zeichnung beendet",
+        "es": "Sisyphus: dibujo terminado"
+      },
+      "description": {
+        "en": "The table stopped by itself at the end of its playlist or track (not a pause).",
+        "fr": "La table s'est arrêtée seule à la fin de sa playlist ou de sa piste (pas une pause).",
+        "de": "Der Tisch hat am Ende seiner Playlist oder seines Tracks von selbst gestoppt (keine Pause).",
+        "es": "La mesa se detuvo sola al final de su lista o pista (no una pausa)."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "required": false,
+          "label": {
+            "en": "Table",
+            "fr": "Table",
+            "de": "Tisch",
+            "es": "Mesa"
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "playlist",
+          "type": "string",
+          "label": {
+            "en": "Playlist",
+            "fr": "Playlist",
+            "de": "Playlist",
+            "es": "Lista"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "play_playlist",
+      "label": {
+        "en": "Sisyphus: play a playlist",
+        "fr": "Sisyphus : lancer une playlist",
+        "de": "Sisyphus: Playlist abspielen",
+        "es": "Sisyphus: reproducir una lista"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Plays a playlist of the table by its name, in order or shuffled.",
+        "fr": "Lance une playlist de la table par son nom, dans l'ordre ou au hasard.",
+        "de": "Spielt eine Playlist des Tischs nach Namen ab, der Reihe nach oder zufällig.",
+        "es": "Reproduce una lista de la mesa por su nombre, en orden o aleatoria."
+      },
+      "timeout_seconds": 20,
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
+          "required": true,
+          "label": {
+            "en": "Table",
+            "fr": "Table",
+            "de": "Tisch",
+            "es": "Mesa"
+          }
+        },
+        {
+          "key": "playlist",
+          "type": "string",
+          "required": true,
+          "label": {
+            "en": "Playlist name",
+            "fr": "Nom de la playlist",
+            "de": "Name der Playlist",
+            "es": "Nombre de la lista"
+          },
+          "description": {
+            "en": "As shown in the Sisyphus app (case does not matter).",
+            "fr": "Tel qu'affiché dans l'application Sisyphus (sans tenir compte des majuscules).",
+            "de": "Wie in der Sisyphus-App angezeigt (Groß-/Kleinschreibung egal).",
+            "es": "Tal como aparece en la aplicación Sisyphus (sin importar mayúsculas)."
+          },
+          "placeholder": {
+            "en": "e.g. Default Playlist",
+            "fr": "ex. Default Playlist",
+            "de": "z. B. Default Playlist",
+            "es": "p. ej. Default Playlist"
+          }
+        },
+        {
+          "key": "shuffle",
+          "type": "select",
+          "required": false,
+          "label": {
+            "en": "Shuffle (optional)",
+            "fr": "Lecture aléatoire (facultatif)",
+            "de": "Zufallswiedergabe (optional)",
+            "es": "Aleatorio (opcional)"
+          },
+          "description": {
+            "en": "Empty: as saved on the table.",
+            "fr": "Vide : comme enregistré sur la table.",
+            "de": "Leer: wie auf dem Tisch gespeichert.",
+            "es": "Vacío: como está guardado en la mesa."
+          },
+          "options": [
+            {
+              "value": "on",
+              "label": {
+                "en": "Shuffled",
+                "fr": "Au hasard",
+                "de": "Zufällig",
+                "es": "Aleatoria"
+              }
+            },
+            {
+              "value": "off",
+              "label": {
+                "en": "In order",
+                "fr": "Dans l'ordre",
+                "de": "Der Reihe nach",
+                "es": "En orden"
+              }
+            }
+          ]
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "key": "playlist",
+          "type": "string",
+          "label": {
+            "en": "Playlist",
+            "fr": "Playlist",
+            "de": "Playlist",
+            "es": "Lista"
+          }
+        }
+      ]
+    },
+    {
+      "key": "play_track",
+      "label": {
+        "en": "Sisyphus: draw a track",
+        "fr": "Sisyphus : dessiner une piste",
+        "de": "Sisyphus: Track zeichnen",
+        "es": "Sisyphus: dibujar una pista"
+      },
+      "description": {
+        "en": "Draws one track of the table's library on its own.",
+        "fr": "Dessine une seule piste de la bibliothèque de la table.",
+        "de": "Zeichnet einen einzelnen Track aus der Bibliothek des Tischs.",
+        "es": "Dibuja una sola pista de la biblioteca de la mesa."
+      },
+      "timeout_seconds": 20,
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "Table",
+            "fr": "Table",
+            "de": "Tisch",
+            "es": "Mesa"
+          }
+        },
+        {
+          "key": "track",
+          "type": "string",
+          "required": true,
+          "label": {
+            "en": "Track name",
+            "fr": "Nom de la piste",
+            "de": "Name des Tracks",
+            "es": "Nombre de la pista"
+          },
+          "description": {
+            "en": "As shown in the Sisyphus app (case does not matter).",
+            "fr": "Tel qu'affiché dans l'application Sisyphus (sans tenir compte des majuscules).",
+            "de": "Wie in der Sisyphus-App angezeigt (Groß-/Kleinschreibung egal).",
+            "es": "Tal como aparece en la aplicación Sisyphus (sin importar mayúsculas)."
+          },
+          "placeholder": {
+            "en": "e.g. Erase",
+            "fr": "ex. Erase",
+            "de": "z. B. Erase",
+            "es": "p. ej. Erase"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "key": "track",
+          "type": "string",
+          "label": {
+            "en": "Track",
+            "fr": "Piste",
+            "de": "Track",
+            "es": "Pista"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "sand_table",
+      "label": {
+        "en": "Sisyphus table",
+        "fr": "Table Sisyphus",
+        "de": "Sisyphus-Tisch",
+        "es": "Mesa Sisyphus"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "State, playlist, track and brightness, with play/pause and sleep buttons.",
+        "fr": "État, playlist, piste et luminosité, avec boutons lecture/pause et veille.",
+        "de": "Zustand, Playlist, Track und Helligkeit, mit Tasten für Wiedergabe und Schlaf.",
+        "es": "Estado, lista, pista y brillo, con botones de reproducción/pausa y reposo."
+      },
+      "icon": "disc",
+      "action_timeout_seconds": 15,
+      "settings": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "Table",
+            "fr": "Table",
+            "de": "Tisch",
+            "es": "Mesa"
+          }
+        },
+        {
+          "key": "hidden",
+          "type": "multi_select",
+          "required": false,
+          "label": {
+            "en": "Hide",
+            "fr": "Masquer",
+            "de": "Ausblenden",
+            "es": "Ocultar"
+          },
+          "options": [
+            {
+              "value": "details",
+              "label": {
+                "en": "State, playlist and track",
+                "fr": "État, playlist et piste",
+                "de": "Zustand, Playlist und Track",
+                "es": "Estado, lista y pista"
+              }
+            },
+            {
+              "value": "brightness",
+              "label": {
+                "en": "Brightness",
+                "fr": "Luminosité",
+                "de": "Helligkeit",
+                "es": "Brillo"
+              }
+            },
+            {
+              "value": "play_button",
+              "label": {
+                "en": "Play/pause button",
+                "fr": "Bouton lecture/pause",
+                "de": "Wiedergabe-Taste",
+                "es": "Botón de reproducción"
+              }
+            },
+            {
+              "value": "sleep_button",
+              "label": {
+                "en": "Sleep button",
+                "fr": "Bouton veille",
+                "de": "Schlaf-Taste",
+                "es": "Botón de reposo"
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

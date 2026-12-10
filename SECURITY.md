@@ -30,6 +30,11 @@ Gladys before reporting a problem.
 
 In scope: the code of this repository and the Docker image it publishes.
 
+The integration stores nothing in `/data` and holds no secret: the table's API
+has no authentication. It only talks to the address configured in Gladys, over
+plain HTTP and WebSocket on the local network (port 3002 by default), and to
+Gladys itself.
+
 Out of scope: Gladys Assistant itself (see its
 [security policy](https://github.com/GladysAssistant/Gladys/security/policy)),
-and the third-party services and devices the integration talks to.
+and the Sisyphus table and its software.

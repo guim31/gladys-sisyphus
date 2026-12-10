@@ -1,41 +1,95 @@
 // -----------------------------------------------------------------------------
-// Scene actions (SDK v0.14+, Gladys 5.1+).
+// Scene actions (manifest `scene_actions`) and the scene triggers the code
+// fires (manifest `scene_triggers`, fired in src/app.js).
 //
-// A scene action is an OPERATION a scene author places in a scene, with
-// parameters and a result: "identify this device", "take a snapshot", "clean
-// these rooms". Each one is declared in the manifest `scene_actions` field
-// (key, label, `fields` in the config_schema grammar, scalar `outputs`) and
-// handled here, keyed by that same `key`; index.js registers every entry with
-// `gladys.onSceneAction(key, ...)`.
-//
-// Scene TRIGGERS are the other direction ("this happened"): they are fired by
-// the device that observes the event, see src/devices/motionSensor.js.
-//
-// The rules that matter:
-//   - `fields` arrive RESOLVED: scene variables substituted, defaults applied,
-//     validated by the core; a `"source": "devices"` field is the chosen
-//     device external_id;
-//   - resolve an object of the declared `outputs` (scalars only), readable by
-//     the following actions of the scene, or `undefined` for none. Keys not
-//     declared in the manifest are dropped by the core;
-//   - throwing fails THIS action only: the scene logs it and continues. A
-//     scene action is never a condition: return an output and let the scene
-//     author gate on it;
-//   - never fire a scene event as a consequence of a received action: a scene
-//     bound to that event would loop through the integration.
+// - `play_playlist`: a playlist by its NAME (what a user can type in a
+//   scene), with shuffle on or off if asked: the shuffle is not a feature.
+// - `play_track`: one track of the library on its own; the tracks are not
+//   in any feature (a library holds hundreds of them).
+// - trigger `track_changed`: a new track starts (name and playlist given to
+//   the scene, e.g. to announce it).
+// - trigger `playback_finished`: the table stopped by itself at the end of
+//   its playlist or track, which the "Playing" feature cannot tell apart
+//   from a pause.
 // -----------------------------------------------------------------------------
 
-import { createLogger } from '@gladysassistant/integration-sdk';
-import { signalDevice } from './devices/index.js';
+import { failureOf } from './errors.js';
+import { ActionFailure, ERRORS, localized } from './i18n.js';
 
-const logger = createLogger({ name: 'scenes' });
+export const SCENE_TRIGGER_KEYS = Object.freeze(['track_changed', 'playback_finished']);
 
-export const SCENE_ACTIONS = {
-  // The ack is awaited under the action's `timeout_seconds` (15 s in the
-  // manifest), counted from the moment the scene reaches the action.
-  async identify_device(gladys, { fields, config }) {
-    logger.info(`Scene action identify_device <- ${fields.device}`);
-    const signalled = await signalDevice(gladys, fields.device, config);
-    return { signalled };
-  },
-};
+const norm = (value) =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase();
+
+/** A playlist by id, or by name (case ignored). */
+export function findPlaylist(table, value) {
+  const playlists = table.playlists();
+  const wanted = norm(value);
+  return (
+    playlists.find((playlist) => String(playlist.id) === String(value)) ??
+    playlists.find((playlist) => norm(playlist.name) === wanted)
+  );
+}
+
+/** A track of the library by name (case ignored), or by id. */
+export function findTrack(table, value) {
+  const tracks = table.tracks();
+  const wanted = norm(value);
+  return (
+    tracks.find((track) => norm(track.name) === wanted) ??
+    tracks.find((track) => String(track.id) === String(value))
+  );
+}
+
+const SHUFFLE = Object.freeze({ on: true, off: false });
+
+async function playPlaylist(app, fields) {
+  const table = app.requireDevice(fields.device);
+  const wanted = String(fields.playlist ?? '').trim();
+  if (!wanted) {
+    throw new ActionFailure(localized(ERRORS.no_playlist));
+  }
+  const playlist = findPlaylist(table, wanted);
+  if (!playlist) {
+    const names =
+      table
+        .playlists()
+        .map((entry) => entry.name.trim())
+        .join(', ')
+        .slice(0, 120) || '—';
+    throw new ActionFailure(localized(ERRORS.unknown_playlist, wanted, names));
+  }
+  const shuffle = SHUFFLE[fields.shuffle];
+  try {
+    await table.playPlaylist(playlist.id, { shuffle });
+  } catch (err) {
+    throw failureOf(err);
+  }
+  app.confirmLater('playlist');
+  app.ctx.log.info(`Scene: play the playlist ${playlist.name}`);
+  return { playlist: playlist.name.trim() };
+}
+
+async function playTrack(app, fields) {
+  const table = app.requireDevice(fields.device);
+  const wanted = String(fields.track ?? '').trim();
+  const track = wanted ? findTrack(table, wanted) : undefined;
+  if (!track) {
+    throw new ActionFailure(localized(ERRORS.unknown_track, wanted || '—'));
+  }
+  try {
+    await table.playTrack(track.id);
+  } catch (err) {
+    throw failureOf(err);
+  }
+  app.confirmLater('track');
+  app.ctx.log.info(`Scene: play the track ${track.name}`);
+  return { track: track.name.trim() };
+}
+
+export const SCENE_ACTIONS = Object.freeze({
+  play_playlist: playPlaylist,
+  play_track: playTrack,
+});
