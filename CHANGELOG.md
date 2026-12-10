@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
 ### Added
 
 - Sisyphus kinetic sand tables over the local network, with live updates and
@@ -21,3 +23,6 @@ the notes of the version's GitHub Release.
   sleep buttons, each block can be hidden.
 - "Test the connection" action, and texts in English, French, German and
   Spanish.
+
+[Unreleased]: https://github.com/guim31/gladys-sisyphus/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/guim31/gladys-sisyphus/releases/tag/v1.0.0
