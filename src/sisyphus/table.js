@@ -385,7 +385,9 @@ export class Table extends EventEmitter {
    */
   async play() {
     const state = this.state;
-    if (state?.state === 'waiting') {
+    // While a stop settles (maybe the ~1 s waiting before a homing), a
+    // plain `play` is enough.
+    if (state?.state === 'waiting' && !this.settling) {
       const playlist = this.models.get(String(state.active_playlist_id));
       if (!noTrack(state.active_playlist_id) && playlist?.type === 'playlist') {
         return this.playPlaylist(playlist.id);

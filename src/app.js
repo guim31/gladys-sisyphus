@@ -284,12 +284,11 @@ export function createApp(gladys, options = {}) {
     } else if (ctx.table.online) {
       // The core keeps the connection status in memory only: a restarted
       // Gladys needs it again.
-      await gladys.setConnectionStatus(true);
+      await gladys.setConnectionStatus(true).catch(() => {});
     } else if (ctx.failureLogged) {
-      await gladys.setConnectionStatus(
-        false,
-        localized(STATUS.unreachable, ctx.config.host, ctx.config.port),
-      );
+      await gladys
+        .setConnectionStatus(false, localized(STATUS.unreachable, ctx.config.host, ctx.config.port))
+        .catch(() => {});
     }
     if (!ctx.table) {
       await gladys.setConnectionStatus(false, localized(STATUS.noHost));
